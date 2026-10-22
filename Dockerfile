@@ -42,6 +42,9 @@ COPY --chown=appuser:appuser init_db.py upgrade_schema.py ./
 
 USER appuser
 
-EXPOSE 8000
+EXPOSE 8010
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD python -c "import os, urllib.request; urllib.request.urlopen('http://localhost:%s/api/health' % os.getenv('CHATBOT_PORT', '8010'))" || exit 1
 
 CMD ["python", "-m", "sst_agent.app.run"]

@@ -10,3 +10,4 @@ python-multipart
 psycopg2-binary
 sqlalchemy
 pgvector
+prometheus-client==0.21.1

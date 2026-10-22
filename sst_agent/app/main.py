@@ -10,6 +10,7 @@ logging.basicConfig(
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sst_agent.app.core.config import ALLOWED_ORIGINS, PROJECT_NAME, VERSION
+from sst_agent.app.core.metrics import init_metrics
 from sst_agent.app.services.db import init_db
 from sst_agent.app.api.router import router
 from sst_agent.app.rag.loader import get_all_files
@@ -35,6 +36,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+init_metrics(app, "chatbot-service")
 
 app.include_router(router)
 

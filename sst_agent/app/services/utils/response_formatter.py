@@ -4,6 +4,7 @@ Transforma respuestas del LLM en formatos estructurados para el cliente.
 """
 from typing import List, Dict, Any
 import logging
+import re
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,9 @@ class ResponseFormatter:
         Returns:
             Dict: Respuesta formateada
         """
+        # Normalizar Markdown (diagramas y saltos de línea)
+        answer = ResponseFormatter._normalize_markdown(answer)
+
         # Limpiar menciones de fuentes del LLM (como defensa adicional)
         answer = ResponseFormatter._remove_source_references(answer)
         
@@ -137,6 +141,69 @@ class ResponseFormatter:
             "context_used": 0
         }
     
+    MERMAID_START_PATTERN = re.compile(
+        r"^\s*(sequenceDiagram|graph\s+(?:TD|TB|BT|RL|LR)|"
+        r"flowchart\s+(?:TD|TB|BT|RL|LR)|classDiagram|stateDiagram(?:-v2)?|"
+        r"erDiagram|gantt|pie|journey|mindmap|timeline)\b",
+        re.IGNORECASE | re.MULTILINE,
+    )
+
+    @staticmethod
+    def _normalize_markdown(text: str) -> str:
+        """
+        Normaliza la respuesta para que el cliente la renderice correctamente.
+
+        - Envuelve diagramas Mermaid sueltos en un bloque ```mermaid
+        - Convierte etiquetas <br> en saltos de línea Markdown (sin tocar
+          el interior de bloques de código)
+
+        Args:
+            text: Respuesta del LLM
+
+        Returns:
+            str: Respuesta normalizada
+        """
+        if not text:
+            return text
+
+        result = ResponseFormatter._ensure_mermaid_fence(text)
+        return ResponseFormatter._replace_br(result)
+
+    @staticmethod
+    def _ensure_mermaid_fence(text: str) -> str:
+        """
+        Envuelve un diagrama Mermaid sin bloque de código en ```mermaid.
+
+        Si la respuesta ya contiene bloques de código se deja intacta.
+        """
+        if "```" in text:
+            return text
+
+        match = ResponseFormatter.MERMAID_START_PATTERN.search(text)
+        if not match:
+            return text
+
+        before = text[: match.start()].rstrip()
+        diagram = text[match.start():].strip()
+        prefix = f"{before}\n\n" if before else ""
+        return f"{prefix}```mermaid\n{diagram}\n```"
+
+    @staticmethod
+    def _replace_br(text: str) -> str:
+        """
+        Reemplaza <br>, <br/> y <br /> por saltos de línea Markdown.
+        Respeta el contenido de los bloques de código.
+        """
+        segments = text.split("```")
+        for index in range(0, len(segments), 2):
+            segments[index] = re.sub(
+                r"<br\s*/?>", "  \n", segments[index], flags=re.IGNORECASE
+            )
+            segments[index] = re.sub(
+                r"&lt;br\s*/?&gt;", "  \n", segments[index], flags=re.IGNORECASE
+            )
+        return "```".join(segments)
+
     @staticmethod
     def _remove_source_references(text: str) -> str:
         """

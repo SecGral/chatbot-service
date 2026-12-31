@@ -3,12 +3,12 @@ Módulo de abstracción para operaciones con la base de datos vectorial.
 Ahora usa PostgreSQL con pgvector en lugar de FAISS.
 """
 import logging
-from typing import List, Dict
+from typing import List, Dict, Optional
 from sst_agent.app.services import db
 
 logger = logging.getLogger(__name__)
 
-MAX_CHUNKS_PER_DOC = 2
+MAX_CHUNKS_PER_DOC = 6
 SEARCH_MULTIPLIER = 3
 
 def init_vector_db():
@@ -81,17 +81,79 @@ def get_indexed_count() -> int:
     """
     return db.get_document_count()
 
-def search_similar(query_embedding: List[float], k: int = 5) -> List[Dict]:
+def list_filenames() -> List[str]:
+    """
+    Retorna los nombres de archivo únicos indexados.
+
+    Returns:
+        List[str]: Nombres de archivo
+    """
+    return db.list_document_filenames()
+
+def get_chunk(filename: str, chunk_index: int) -> Optional[Dict]:
+    """
+    Recupera un chunk específico de un documento.
+
+    Args:
+        filename: Nombre del archivo
+        chunk_index: Índice del chunk
+
+    Returns:
+        Optional[Dict]: Chunk formateado o None
+    """
+    doc = db.get_document_chunk(filename, chunk_index)
+    if not doc:
+        return None
+    return {
+        "file": doc.filename,
+        "content": doc.content,
+        "chunk_index": doc.chunk_index,
+        "score": None,
+    }
+
+def get_document_chunks(filename: str, limit: Optional[int] = None) -> List[Dict]:
+    """
+    Recupera los chunks de un documento ordenados por índice.
+
+    Args:
+        filename: Nombre del archivo
+        limit: Cantidad máxima de chunks
+
+    Returns:
+        List[Dict]: Chunks formateados
+    """
+    return [
+        {
+            "file": doc.filename,
+            "content": doc.content,
+            "chunk_index": doc.chunk_index,
+            "score": None,
+        }
+        for doc in db.get_document_chunks(filename, limit)
+    ]
+
+def search_similar(
+    query_embedding: List[float],
+    k: int = 5,
+    filename: Optional[str] = None,
+) -> List[Dict]:
     """
     Busca los k chunks más similares a la consulta.
     Limitando la cantidad de chunks por documento para mejorar diversidad.
+    
+    Args:
+        query_embedding: Embedding de la consulta
+        k: Cantidad de chunks a retornar
+        filename: Si se indica, restringe la búsqueda a ese documento
     """
     try:
         if not query_embedding:
             logger.error("Embedding de consulta vacío")
             return []
 
-        documents = db.search_similar_documents(query_embedding, k * SEARCH_MULTIPLIER)
+        documents = db.search_similar_documents(
+            query_embedding, k * SEARCH_MULTIPLIER, filename=filename
+        )
 
         results = []
         seen_files = {}

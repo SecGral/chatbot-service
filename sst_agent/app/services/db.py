@@ -4,7 +4,7 @@ from sqlalchemy.orm import sessionmaker, Session
 from pgvector.sqlalchemy import Vector
 from datetime import datetime
 from sst_agent.app.core.config import DATABASE_URL, DB_DDL_AUTO, EMBEDDING_DIMENSION
-from typing import List
+from typing import List, Optional
 import logging
 
 logger = logging.getLogger(__name__)
@@ -173,13 +173,80 @@ def get_document_count() -> int:
         db.close()
 
 
-def search_similar_documents(query_embedding: List[float], k: int = 4) -> List[Document]:
+def list_document_filenames() -> List[str]:
+    """
+    Retorna los nombres de archivo únicos indexados.
+
+    Returns:
+        List[str]: Nombres de archivo
+    """
+    db = SessionLocal()
+    try:
+        rows = db.query(Document.filename).distinct().order_by(Document.filename).all()
+        return [row[0] for row in rows]
+    finally:
+        db.close()
+
+
+def get_document_chunk(filename: str, chunk_index: int) -> Optional[Document]:
+    """
+    Obtiene un chunk específico de un documento.
+
+    Args:
+        filename: Nombre del archivo
+        chunk_index: Índice del chunk
+
+    Returns:
+        Optional[Document]: Chunk encontrado o None
+    """
+    db = SessionLocal()
+    try:
+        return (
+            db.query(Document)
+            .filter(Document.filename == filename, Document.chunk_index == chunk_index)
+            .first()
+        )
+    finally:
+        db.close()
+
+
+def get_document_chunks(filename: str, limit: Optional[int] = None) -> List[Document]:
+    """
+    Obtiene los chunks de un documento ordenados por índice.
+
+    Args:
+        filename: Nombre del archivo
+        limit: Cantidad máxima de chunks a retornar
+
+    Returns:
+        List[Document]: Chunks del documento
+    """
+    db = SessionLocal()
+    try:
+        query = (
+            db.query(Document)
+            .filter(Document.filename == filename)
+            .order_by(Document.chunk_index)
+        )
+        if limit:
+            query = query.limit(limit)
+        return query.all()
+    finally:
+        db.close()
+
+
+def search_similar_documents(
+    query_embedding: List[float],
+    k: int = 4,
+    filename: Optional[str] = None,
+) -> List[Document]:
     """
     Busca los k documentos más similares usando búsqueda vectorial.
     
     Args:
         query_embedding: Vector de embedding de la consulta
         k: Número de documentos a retornar
+        filename: Si se indica, restringe la búsqueda a ese documento
         
     Returns:
         List[Document]: Lista de documentos más similares
@@ -188,11 +255,21 @@ def search_similar_documents(query_embedding: List[float], k: int = 4) -> List[D
     try:
         # Búsqueda por similitud de coseno usando pgvector
         # El operador <=> es para distancia de coseno en pgvector
-        results = db.query(Document).order_by(
-            Document.embedding.cosine_distance(query_embedding)
-        ).limit(k).all()
-        
-        return results
+        distance = Document.embedding.cosine_distance(query_embedding)
+        query = db.query(Document, distance.label("distance"))
+        if filename:
+            query = query.filter(Document.filename == filename)
+        rows = query.order_by(distance).limit(k).all()
+
+        documents = []
+        for doc, dist in rows:
+            try:
+                doc.similarity = 1.0 - float(dist)
+            except (TypeError, ValueError):
+                doc.similarity = None
+            documents.append(doc)
+
+        return documents
     finally:
         db.close()
 

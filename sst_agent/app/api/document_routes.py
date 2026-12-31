@@ -1,6 +1,9 @@
 import logging
+import os
+from pathlib import Path
+
 from fastapi import APIRouter, UploadFile, File, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
 
 from sst_agent.app.services.document_service import DocumentService
 from sst_agent.app.rag.loader import DATA_FOLDER
@@ -8,6 +11,35 @@ from sst_agent.app.rag.loader import DATA_FOLDER
 router = APIRouter(prefix="/api", tags=["documents"])
 
 logger = logging.getLogger(__name__)
+
+
+def _document_path(filename: str) -> Path:
+    """Resuelve un archivo dentro de DATA_FOLDER evitando path traversal."""
+    base = Path(DATA_FOLDER).resolve()
+    target = (base / filename).resolve()
+    if target != base and base not in target.parents:
+        raise HTTPException(status_code=400, detail="Nombre de archivo inválido")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Archivo no encontrado")
+    return target
+
+
+@router.get("/documents/{filename}/preview")
+def preview_document(filename: str):
+    """Previsualiza un documento en el navegador (inline)."""
+    path = _document_path(filename)
+    return FileResponse(
+        path=str(path),
+        media_type="application/pdf" if path.suffix.lower() == ".pdf" else "application/octet-stream",
+        headers={"Content-Disposition": f'inline; filename="{path.name}"'},
+    )
+
+
+@router.get("/documents/{filename}/download")
+def download_document(filename: str):
+    """Descarga un documento."""
+    path = _document_path(filename)
+    return FileResponse(path=str(path), filename=path.name)
 
 @router.get("/paginated/documents")
 def get_paginated_documents(page: int = 1, page_size: int = 10):

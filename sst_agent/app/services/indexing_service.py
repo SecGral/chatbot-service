@@ -51,20 +51,27 @@ class IndexingService:
             logger.info(f"  Dividido en {len(chunks)} chunks")
             
             # Procesar cada chunk
+            stored = 0
             for chunk_idx, chunk in enumerate(chunks):
                 embedding = embed_text([chunk])[0].tolist()
-                
+
                 if vector_db.add_document_chunk(filename, chunk, embedding, chunk_idx):
+                    stored += 1
                     logger.debug(f"  ✓ Chunk {chunk_idx + 1}/{len(chunks)} indexado")
                 else:
                     logger.error(f"  ✗ Error en chunk {chunk_idx + 1}")
-            
-            logger.info(f"✓ '{filename}' indexado con {len(chunks)} chunks")
-            
+
+            if stored == 0:
+                raise RuntimeError(
+                    f"No se pudo almacenar ningún chunk de '{filename}'"
+                )
+
+            logger.info(f"✓ '{filename}' indexado con {stored}/{len(chunks)} chunks")
+
             return {
                 "status": "success",
                 "filename": filename,
-                "chunks": len(chunks)
+                "chunks": stored
             }
             
         except Exception as e:
